@@ -16,13 +16,14 @@ import com.chery.eq7.launcher.model.DriveMode
 import com.chery.eq7.launcher.model.DriveModeTheme
 import com.chery.eq7.launcher.model.GaugeStyle
 import com.chery.eq7.launcher.model.UiScale
+import java.util.Calendar
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
 class GaugeView(context: Context) : View(context) {
 
-    enum class Kind { SPEED, PEDAL, CHARGE, COMPASS }
+    enum class Kind { SPEED, PEDAL, CHARGE, COMPASS, CLOCK }
 
     var kind: Kind = Kind.SPEED
     var gaugeStyle: GaugeStyle = GaugeStyle.DIGITAL
@@ -61,6 +62,7 @@ class GaugeView(context: Context) : View(context) {
 
         val baseColor = when {
             alertActive -> pal.alertRed
+            kind == Kind.CLOCK -> pal.modeAccent
             kind == Kind.CHARGE -> DriveModeTheme.chargeColor(value)
             kind == Kind.PEDAL && regenActive -> pal.regenGreen
             value == null -> if (appTheme == AppTheme.NIGHT) Color.parseColor("#42546A") else Color.parseColor("#92A3B8")
@@ -97,7 +99,10 @@ class GaugeView(context: Context) : View(context) {
         paint.shader = null
 
         // 3. Outer glowing orbital glass halo ring
-        drawGlowRing(canvas, cx, cy, r * 0.96f, baseColor, if (value != null || alertActive) 1f else 0.45f)
+        drawGlowRing(
+            canvas, cx, cy, r * 0.96f, baseColor,
+            if (value != null || alertActive || kind == Kind.CLOCK) 1f else 0.45f
+        )
 
         // 4. Frosted inner orbital cavity ring
         val innerR = r * 0.50f
@@ -107,12 +112,15 @@ class GaugeView(context: Context) : View(context) {
         canvas.drawCircle(cx, cy, innerR, paint)
 
         // 5. Mode-specific scale / arcs / needle
-        if (kind == Kind.COMPASS) {
-            drawCompassRing(canvas, cx, cy, r, pal.textPrimary, pal.textSecondary, baseColor)
-        } else if (gaugeStyle == GaugeStyle.DIGITAL) {
-            drawDigitalScaleAndNeedle(canvas, cx, cy, r, innerR, baseColor, pal.textPrimary, pal.textSecondary, pal.regenGreen, pal.amber, pal.alertRed)
-        } else {
-            drawNumericArc(canvas, cx, cy, r, baseColor)
+        when {
+            kind == Kind.COMPASS ->
+                drawCompassRing(canvas, cx, cy, r, pal.textPrimary, pal.textSecondary, baseColor)
+            kind == Kind.CLOCK ->
+                drawClockRing(canvas, cx, cy, r, innerR, baseColor, pal.textPrimary, pal.textSecondary)
+            gaugeStyle == GaugeStyle.DIGITAL ->
+                drawDigitalScaleAndNeedle(canvas, cx, cy, r, innerR, baseColor, pal.textPrimary, pal.textSecondary, pal.regenGreen, pal.amber, pal.alertRed)
+            else ->
+                drawNumericArc(canvas, cx, cy, r, baseColor)
         }
 
         // 6. Center crisp typography (auto-clamped to inner ring for every UiScale)
@@ -155,6 +163,127 @@ class GaugeView(context: Context) : View(context) {
         val frac = (v / maxValue).coerceIn(0f, 1f)
         paint.color = accent
         canvas.drawArc(rect, startDeg, sweepDeg * frac, false, paint)
+    }
+
+    private fun drawClockRing(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        innerR: Float,
+        accent: Int,
+        textPrimary: Int,
+        textSecondary: Int
+    ) {
+        val cal = Calendar.getInstance()
+        val sec = cal.get(Calendar.SECOND)
+        val min = cal.get(Calendar.MINUTE) + sec / 60f
+        val hour = (cal.get(Calendar.HOUR) % 12) + min / 60f
+
+        val secRad = Math.toRadians((sec * 6f - 90f).toDouble())
+        val minRad = Math.toRadians((min * 6f - 90f).toDouble())
+        val hourRad = Math.toRadians((hour * 30f - 90f).toDouble())
+
+        if (gaugeStyle == GaugeStyle.NUMERIC) {
+            val arcR = r * 0.80f
+            rect.set(cx - arcR, cy - arcR, cx + arcR, cy + arcR)
+
+            paint.style = Paint.Style.STROKE
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeWidth = r * 0.055f
+            paint.color = Color.argb(if (appTheme == AppTheme.NIGHT) 45 else 35, 160, 180, 205)
+            canvas.drawCircle(cx, cy, arcR, paint)
+
+            paint.color = accent
+            canvas.drawArc(rect, -90f, 360f * (sec / 60f), false, paint)
+
+            paint.style = Paint.Style.FILL
+            paint.color = Color.WHITE
+            canvas.drawCircle(
+                cx + (arcR * cos(secRad)).toFloat(),
+                cy + (arcR * sin(secRad)).toFloat(),
+                r * 0.025f,
+                paint
+            )
+            return
+        }
+
+        val outerR = r * 0.87f
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        for (i in 0 until 60) {
+            val rad = Math.toRadians((i * 6 - 90).toDouble())
+            val isHour = i % 5 == 0
+            val len = if (isHour) r * 0.09f else r * 0.032f
+            paint.strokeWidth = if (isHour) r * 0.016f else r * 0.008f
+            paint.color = if (isHour) {
+                textPrimary
+            } else {
+                Color.argb(
+                    if (appTheme == AppTheme.NIGHT) 125 else 110,
+                    Color.red(textSecondary),
+                    Color.green(textSecondary),
+                    Color.blue(textSecondary)
+                )
+            }
+            canvas.drawLine(
+                cx + (outerR * cos(rad)).toFloat(),
+                cy + (outerR * sin(rad)).toFloat(),
+                cx + ((outerR - len) * cos(rad)).toFloat(),
+                cy + ((outerR - len) * sin(rad)).toFloat(),
+                paint
+            )
+        }
+
+        // Orbital hour & minute markers kept strictly outside innerR so HH:mm stays crisp
+        val markerStart = innerR * 1.04f
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = r * 0.026f
+        paint.color = Color.argb(210, Color.red(textPrimary), Color.green(textPrimary), Color.blue(textPrimary))
+        canvas.drawLine(
+            cx + (markerStart * cos(hourRad)).toFloat(),
+            cy + (markerStart * sin(hourRad)).toFloat(),
+            cx + (r * 0.72f * cos(hourRad)).toFloat(),
+            cy + (r * 0.72f * sin(hourRad)).toFloat(),
+            paint
+        )
+
+        paint.strokeWidth = r * 0.018f
+        paint.color = accent
+        canvas.drawLine(
+            cx + (markerStart * cos(minRad)).toFloat(),
+            cy + (markerStart * sin(minRad)).toFloat(),
+            cx + (outerR * 0.94f * cos(minRad)).toFloat(),
+            cy + (outerR * 0.94f * sin(minRad)).toFloat(),
+            paint
+        )
+
+        // Glowing seconds dot orbiting the bezel
+        paint.style = Paint.Style.FILL
+        paint.color = DriveModeTheme.ALERT_RED
+        canvas.drawCircle(
+            cx + (outerR * 0.97f * cos(secRad)).toFloat(),
+            cy + (outerR * 0.97f * sin(secRad)).toFloat(),
+            r * 0.024f,
+            paint
+        )
+
+        // Cardinal clock numbers drawn on top for readability
+        val labels = listOf(0 to "12", 90 to "3", 180 to "6", 270 to "9")
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = (r * 0.105f * uiScale.gaugeTextScale).coerceAtMost(r * 0.132f)
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.color = textPrimary
+        for ((deg, lbl) in labels) {
+            val rad = Math.toRadians((deg - 90).toDouble())
+            canvas.drawText(
+                lbl,
+                cx + (r * 0.67f * cos(rad)).toFloat(),
+                cy + (r * 0.67f * sin(rad)).toFloat() + r * 0.038f,
+                paint
+            )
+        }
     }
 
     private fun drawDigitalScaleAndNeedle(
@@ -216,12 +345,14 @@ class GaugeView(context: Context) : View(context) {
             Kind.PEDAL -> 50
             Kind.CHARGE -> 50
             Kind.COMPASS -> 36
+            Kind.CLOCK -> 60
         }
         val majorEvery = when (kind) {
             Kind.SPEED -> 20
             Kind.PEDAL -> 10
             Kind.CHARGE -> 10
             Kind.COMPASS -> 9
+            Kind.CLOCK -> 5
         }
         val midEvery = when (kind) {
             Kind.SPEED -> 10
@@ -385,11 +516,13 @@ class GaugeView(context: Context) : View(context) {
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
 
+        val v = value
         val displayVal = when {
-            value == null -> "--"
-            kind == Kind.SPEED -> value!!.toInt().toString()
-            kind == Kind.COMPASS -> "${value!!.toInt()}°"
-            else -> "${value!!.toInt()}%"
+            kind == Kind.CLOCK -> noDataLabel.ifBlank { "--:--" }
+            v == null -> "--"
+            kind == Kind.SPEED -> v.toInt().toString()
+            kind == Kind.COMPASS -> "${v.toInt()}°"
+            else -> "${v.toInt()}%"
         }
         paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         val baseValSize = if (gaugeStyle == GaugeStyle.NUMERIC) r * 0.36f else r * 0.30f
@@ -404,7 +537,11 @@ class GaugeView(context: Context) : View(context) {
         paint.color = textPrimary
         canvas.drawText(displayVal, cx, cy + r * 0.05f, paint)
 
-        val sub = if (value == null) noDataLabel else subtitle.ifEmpty { unitLabel }
+        val sub = when {
+            kind == Kind.CLOCK -> subtitle
+            v == null -> noDataLabel
+            else -> subtitle.ifEmpty { unitLabel }
+        }
         paint.typeface = Typeface.DEFAULT
         var subSize = (r * 0.095f * gt).coerceAtMost(r * 0.125f)
         paint.textSize = subSize
