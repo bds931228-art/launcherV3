@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cockpit_bg">#05080D</color>
+    <color name="panel_bg">#0A1019</color>
+    <color name="card_bg">#111A28</color>
+    <color name="card_border">#1E2D42</color>
+    <color name="text_primary">#F4F7FB</color>
+    <color name="text_secondary">#8DA0B8</color>
+    <color name="accent_eco">#00E676</color>
+    <color name="accent_normal">#00D4FF</color>
+    <color name="accent_sport">#FF3D00</color>
+    <color name="accent_one_pedal">#B36BFF</color>
+    <color name="accent_alert">#FF2A42</color>
+</resources>
