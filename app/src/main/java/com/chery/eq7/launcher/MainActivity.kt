@@ -946,15 +946,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Left Gauge according to selected widget
-        val pwrAlert = settings.pedalAlertEnabled && snapshot.powerKw != null && snapshot.powerKw >= settings.pedalAlertKw
+        val pwrKw = snapshot.powerKw
+        val pwrAlert = settings.pedalAlertEnabled && pwrKw != null && pwrKw >= settings.pedalAlertKw
         when (settings.leftWidget) {
             LeftWidget.PEDAL -> {
-                val kw = snapshot.powerKw
-                val regen = kw != null && kw < -0.5f
-                val absKw = kw?.let { abs(it) }
+                val regen = pwrKw != null && pwrKw < -0.5f
+                val absKw = pwrKw?.let { abs(it) }
                 leftGauge.value = snapshot.pedalPercent ?: absKw?.let { ((it / settings.maxMotorPowerKw) * 100f).coerceIn(0f, 100f) }
                 leftGauge.regenActive = regen
-                leftGauge.subtitle = if (kw == null) Strings.noData(lang) else String.format(Locale.US, "%.1f kW", kw)
+                leftGauge.subtitle = if (pwrKw == null) Strings.noData(lang) else String.format(Locale.US, "%.1f kW", pwrKw)
                 leftGauge.alertActive = pwrAlert
                 leftGauge.alertPillText = if (pwrAlert) Strings.powerLimit(lang, settings.pedalAlertKw) else null
             }
@@ -964,9 +964,10 @@ class MainActivity : AppCompatActivity() {
                 leftGauge.alertActive = false
                 leftGauge.alertPillText = null
                 val rngTxt = snapshot.rangeKm?.let { "${it.toInt()} km" } ?: Strings.noData(lang)
+                val chgKw = snapshot.chargePowerKw
                 val chgTxt = when {
-                    snapshot.chargePowerKw != null && snapshot.chargePowerKw > 0.1f ->
-                        String.format(Locale.US, " • ⚡ %.1f kW", snapshot.chargePowerKw)
+                    chgKw != null && chgKw > 0.1f ->
+                        String.format(Locale.US, " • ⚡ %.1f kW", chgKw)
                     snapshot.isCharging == true -> " • ⚡"
                     else -> ""
                 }
